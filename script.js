@@ -1,90 +1,108 @@
-const menuToggle = document.querySelector("[data-menu-toggle]");
-const siteMenu = document.querySelector("[data-site-menu]");
-const header = document.querySelector("[data-header]");
-const yearNode = document.querySelector("[data-year]");
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => document.querySelectorAll(selector);
+const WHATSAPP = "https://wa.me/5214431562324";
 
-if (yearNode) {
-  yearNode.textContent = new Date().getFullYear();
-}
+$$("[data-year]").forEach((node) => { node.textContent = new Date().getFullYear(); });
 
-if (menuToggle && siteMenu) {
-  menuToggle.addEventListener("click", () => {
-    const isOpen = siteMenu.classList.toggle("is-open");
-    document.body.classList.toggle("menu-open", isOpen);
-    menuToggle.setAttribute("aria-expanded", String(isOpen));
-  });
-
-  siteMenu.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", () => {
-      siteMenu.classList.remove("is-open");
-      document.body.classList.remove("menu-open");
-      menuToggle.setAttribute("aria-expanded", "false");
-    });
-  });
-}
-
-if (window.location.protocol === "file:") {
-  document.querySelectorAll("a[href^='http']").forEach((link) => {
-    link.addEventListener("click", (event) => {
-      if (event.defaultPrevented || event.button !== 0) return;
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-
-      const href = link.getAttribute("href");
-      if (!href) return;
-
-      event.preventDefault();
-      window.location.href = href;
-    });
-  });
-}
-
-
-const navLinks = Array.from(document.querySelectorAll(".site-menu a[href^='#']"));
-const sections = navLinks
-  .map((link) => document.querySelector(link.getAttribute("href")))
-  .filter(Boolean);
-
-if ("IntersectionObserver" in window && sections.length > 0) {
-  const observer = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        const activeId = `#${entry.target.id}`;
-        navLinks.forEach((link) => {
-          link.classList.toggle("is-active", link.getAttribute("href") === activeId);
-        });
-      });
-    },
-    {
-      rootMargin: "-35% 0px -55% 0px",
-      threshold: 0.01
-    }
-  );
-
-  sections.forEach((section) => observer.observe(section));
-}
-
-window.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || !siteMenu || !menuToggle) return;
-  siteMenu.classList.remove("is-open");
-  document.body.classList.remove("menu-open");
-  menuToggle.setAttribute("aria-expanded", "false");
+/* Menú móvil */
+const menuToggle = $("[data-menu-toggle]");
+const siteMenu = $("[data-site-menu]");
+const setMenu = (open) => {
+  siteMenu.classList.toggle("is-open", open);
+  menuToggle.setAttribute("aria-expanded", String(open));
+  menuToggle.textContent = open ? "Cerrar" : "Menú";
+};
+menuToggle.addEventListener("click", () => setMenu(!siteMenu.classList.contains("is-open")));
+siteMenu.addEventListener("click", (event) => { if (event.target.closest("a")) setMenu(false); });
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && siteMenu.classList.contains("is-open")) {
+    setMenu(false);
+    menuToggle.focus();
+  }
 });
 
-if (header) {
-  let lastKnownY = window.scrollY;
-  let ticking = false;
+/* Consentimiento de cookies: se guarda 6 meses en este navegador */
+const CLAVE = "lv_cookies";
+const SEIS_MESES = 182 * 24 * 60 * 60 * 1000;
+let consentimiento = null;
+try {
+  const guardado = JSON.parse(localStorage.getItem(CLAVE));
+  if (guardado && Date.now() - guardado.fecha < SEIS_MESES) consentimiento = guardado;
+} catch { /* sin almacenamiento disponible: se vuelve a preguntar */ }
 
-  const updateHeaderState = () => {
-    header.classList.toggle("has-shadow", lastKnownY > 12);
-    ticking = false;
-  };
+const aviso = $("[data-cookies-aviso]");
+const ajustes = $("#ajustes-cookies");
+const permisoMapas = $("[data-permiso-mapas]");
+aviso.hidden = Boolean(consentimiento);
 
-  window.addEventListener("scroll", () => {
-    lastKnownY = window.scrollY;
-    if (!ticking) {
-      window.requestAnimationFrame(updateHeaderState);
-      ticking = true;
-    }
+const guardarConsentimiento = (mapas) => {
+  consentimiento = { mapas, fecha: Date.now() };
+  try { localStorage.setItem(CLAVE, JSON.stringify(consentimiento)); } catch { /* vale solo para esta visita */ }
+  aviso.hidden = true;
+  pintarMapa();
+};
+
+$$("[data-cookies]").forEach((boton) => {
+  boton.addEventListener("click", () => guardarConsentimiento(boton.dataset.cookies === "aceptar"));
+});
+$$("[data-cookies-abrir]").forEach((boton) => {
+  boton.addEventListener("click", () => {
+    permisoMapas.checked = Boolean(consentimiento?.mapas);
+    ajustes.showModal();
+  });
+});
+ajustes.addEventListener("close", () => {
+  if (ajustes.returnValue === "guardar") guardarConsentimiento(permisoMapas.checked);
+  ajustes.returnValue = "";
+});
+
+/* Mapa: Google no recibe ninguna petición hasta que hay permiso */
+const panelMapa = $("[data-mapa-panel]");
+let lugar = { consulta: "19.6937951,-101.1662998", nombre: "Bernal" };
+
+function pintarMapa() {
+  if (!panelMapa) return;
+  panelMapa.hidden = false;
+  const permitido = Boolean(consentimiento?.mapas);
+  $("[data-mapa-aviso]").hidden = permitido;
+  panelMapa.querySelector("iframe")?.remove();
+  if (!permitido) return;
+  const marco = document.createElement("iframe");
+  marco.title = `Mapa de la sucursal ${lugar.nombre}`;
+  marco.src = `https://www.google.com/maps?q=${encodeURIComponent(lugar.consulta)}&z=16&hl=es-419&output=embed`;
+  panelMapa.append(marco);
+}
+pintarMapa();
+
+$("[data-mapa-activar]")?.addEventListener("click", () => guardarConsentimiento(true));
+$$("[data-mapa]").forEach((boton) => {
+  boton.addEventListener("click", () => {
+    lugar = { consulta: boton.dataset.mapa, nombre: boton.dataset.nombre };
+    pintarMapa();
+    panelMapa.scrollIntoView({ block: "start" });
+  });
+});
+
+/* Cotización de eventos: arma el mensaje y abre WhatsApp, sin guardar datos */
+const formulario = $("[data-cotizar]");
+if (formulario) {
+  const hoy = new Date();
+  formulario.elements.fecha.min = new Date(hoy - hoy.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  formulario.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const datos = new FormData(formulario);
+    const fecha = datos.get("fecha").split("-").reverse().join("/");
+    const mensaje = [
+      "Hola, quiero cotizar un evento con Las Venezolanas.",
+      "Datos:",
+      `Nombre: ${datos.get("nombre")}`,
+      `Fecha: ${fecha}`,
+      `Horario: ${datos.get("horario")}`,
+      `Lugar: ${datos.get("lugar")}`,
+      `Número de personas: ${datos.get("personas")}`,
+      `Productos de interés: ${datos.getAll("productos").join(", ") || "Por definir"}`,
+      `Comentarios: ${datos.get("comentarios") || "Ninguno"}`
+    ].join("\n");
+    window.open(`${WHATSAPP}?text=${encodeURIComponent(mensaje)}`, "_blank", "noopener");
   });
 }
